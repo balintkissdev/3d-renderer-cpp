@@ -162,7 +162,7 @@ std::optional<GLSkybox> GLSkyboxBuilder::build()
 
         glTexImage2D(static_cast<GLenum>(GL_TEXTURE_CUBE_MAP_POSITIVE_X + i),
                      0,
-                     GL_RGB,
+                     GL_SRGB8,
                      width,
                      height,
                      0,

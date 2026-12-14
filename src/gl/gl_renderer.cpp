@@ -10,6 +10,7 @@
 #include "window.hpp"
 
 #include "glm/glm.hpp"
+#include "glm/gtc/color_space.hpp"
 #include "glm/gtc/quaternion.hpp"
 
 #ifdef WINDOW_PLATFORM_WIN32
@@ -43,12 +44,12 @@ GLRenderer::GLRenderer(Window& window,
     : Renderer{window, drawProps, camera}
 #ifndef __EMSCRIPTEN__
     , m_glVersionAPI{renderingAPI}
+    , m_gammaCorrectionEnabled{true}
 #endif
 {
 #ifndef __EMSCRIPTEN__
     assert(m_glVersionAPI != RenderingAPI::Direct3D12);
 #endif
-    m_shaders.reserve(2);
     m_models.reserve(3);
 }
 
@@ -62,6 +63,8 @@ bool GLRenderer::init()
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    m_sceneBuffer.init(
+        m_shaders[static_cast<size_t>(ShaderInstance::FrameBuffer)]);
 #ifndef __EMSCRIPTEN__
     setVSyncEnabled(m_drawProps.vsyncEnabled);
 #endif
@@ -72,18 +75,42 @@ bool GLRenderer::loadShaders()
 {
     const std::array<GLShader::Params,
                      static_cast<size_t>(ShaderInstance::Count)>
-        shaderPermutations{{{.shaderBaseName = "gouraud",
-                             .includeBaseName = "classic_ads",
-                             .defines = {}},
-                            {.shaderBaseName = "phong",
-                             .includeBaseName = "classic_ads",
-                             .defines = {}},
-                            {.shaderBaseName = "phong",
-                             .includeBaseName = "classic_ads",
-                             .defines = {"BLINN_PHONG"}},
-                            {.shaderBaseName = "skybox",
-                             .includeBaseName = {},
-                             .defines = {}}}};
+        shaderPermutations{{
+            {
+                .vertexShaderName = "gouraud",
+                .fragmentShaderName = "gouraud",
+                .includeBaseName = "classic_ads",
+                .defines = {},
+            },
+            {
+                .vertexShaderName = "phong",
+                .fragmentShaderName = "phong",
+                .includeBaseName = "classic_ads",
+                .defines = {},
+            },
+            {
+                .vertexShaderName = "phong",
+                .fragmentShaderName = "phong",
+                .includeBaseName = "classic_ads",
+                .defines = {"BLINN_PHONG"},
+            },
+            {
+                .vertexShaderName = "skybox",
+                .fragmentShaderName = "skybox",
+                .includeBaseName = {},
+                .defines = {},
+            },
+            {
+                .vertexShaderName = "framebuffer",
+#ifdef __EMSCRIPTEN__
+                .fragmentShaderName = "gamma_correction",
+#else
+                .fragmentShaderName = "texture",
+#endif
+                .includeBaseName = {},
+                .defines = {},
+            },
+        }};
     for (const GLShader::Params& p : shaderPermutations)
     {
         std::optional<GLShader> shader = GLShader::createFromFile(p
@@ -94,7 +121,8 @@ bool GLRenderer::loadShaders()
         );
         if (!shader)
         {
-            utils::showErrorMessage("unable to compile " + p.shaderBaseName);
+            utils::showErrorMessage("unable to compile " + p.vertexShaderName
+                                    + '|' + p.fragmentShaderName);
             return false;
         }
 
@@ -183,28 +211,20 @@ void GLRenderer::draw(const Scene& scene)
     }
 
     glViewport(0, 0, width, height);
-    m_projection = glm::perspectiveRH(
-        glm::radians(m_drawProps.fieldOfView),
-        static_cast<float>(width) / static_cast<float>(height),
-        NEAR_CLIP_DISTANCE_Z,
-        FAR_CLIP_DISTANCE_Z);
-
+    m_projection = glm::perspectiveRH(glm::radians(m_drawProps.fieldOfView),
+                                      ASPECT_RATIO,
+                                      NEAR_CLIP_DISTANCE_Z,
+                                      FAR_CLIP_DISTANCE_Z);
     m_view = m_camera.calculateViewMatrix();
 
-    // Clear screen
-    glClearColor(m_drawProps.backgroundColor[0],
-                 m_drawProps.backgroundColor[1],
-                 m_drawProps.backgroundColor[2],
-                 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    drawScene(scene);
 
-    drawModels(scene);
-    if (m_drawProps.skyboxEnabled)
-    {
-        m_skybox.draw(m_projection, m_view);
-    }
+    // Draw render texture into default framebuffer
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    setColorSpace(ColorSpace::sRGB);
+    m_sceneBuffer.draw();
 
-    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+    drawGUI();
 
     if (Globals::takingScreenshot)
     {
@@ -219,6 +239,24 @@ void GLRenderer::draw(const Scene& scene)
     m_window.swapBuffers();
 }
 
+void GLRenderer::drawScene(const Scene& scene)
+{
+    m_sceneBuffer.use();
+    glClearColor(m_drawProps.backgroundColor[0],
+                 m_drawProps.backgroundColor[1],
+                 m_drawProps.backgroundColor[2],
+                 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    setColorSpace(ColorSpace::Linear);
+
+    drawModels(scene);
+    if (m_drawProps.skyboxEnabled)
+    {
+        m_skybox.draw(m_projection, m_view);
+    }
+}
+
 void GLRenderer::drawModels(const Scene& scene)
 {
     if (scene.children().empty())
@@ -226,7 +264,6 @@ void GLRenderer::drawModels(const Scene& scene)
         return;
     }
 
-    // Set model draw shader
     GLShader& shader
         = m_shaders[static_cast<size_t>(m_drawProps.lightingModel)];
     shader.use();
@@ -304,6 +341,13 @@ void GLRenderer::drawModels(const Scene& scene)
 #endif
 }
 
+void GLRenderer::drawGUI()
+{
+    // ImGui is already sRGB, just lay it over current framebuffer
+    setColorSpace(ColorSpace::Linear);
+    ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+}
+
 void GLRenderer::screenshot()
 {
 #ifndef __EMSCRIPTEN__
@@ -347,3 +391,18 @@ void GLRenderer::setVSyncEnabled(const bool vsyncEnabled)
     m_window.setVSyncEnabled(vsyncEnabled);
 }
 
+void GLRenderer::setColorSpace(const ColorSpace colorSpace)
+{
+#ifndef __EMSCRIPTEN__
+    if (colorSpace == ColorSpace::sRGB)
+    {
+        glEnable(GL_FRAMEBUFFER_SRGB);
+    }
+    else
+    {
+        glDisable(GL_FRAMEBUFFER_SRGB);
+    }
+#endif
+    // For OpenGL ES, gamma correction will be handled by framebuffer shader
+    // instead
+}

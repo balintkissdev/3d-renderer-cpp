@@ -44,6 +44,14 @@ set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
 set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
 set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 add_subdirectory("${THIRDPARTY_DIR}assimp")
+if(EMSCRIPTEN)
+    # Fix header include error for assimp/contrib/poly2tri/poly2tri/common/shapes.h.
+    # Uses std::ostream without including <ostream>,
+    # which libc++ used by Emscripten does not pull in transitively.
+    target_compile_options(assimp PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ostream>"
+    )
+endif()
 
 # Dear ImGUI
 if(WINDOW_PLATFORM_WIN32)

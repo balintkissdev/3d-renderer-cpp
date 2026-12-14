@@ -32,7 +32,8 @@ class GLShader
 public:
     struct Params
     {
-        std::string shaderBaseName;
+        std::string vertexShaderName;
+        std::string fragmentShaderName;
         std::string includeBaseName;
         std::vector<std::string> defines;
     };

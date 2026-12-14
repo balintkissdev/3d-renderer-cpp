@@ -23,7 +23,7 @@ struct SceneNode
     std::string label;  /// Label used for display in GUI
     glm::vec3 position;
     glm::vec3 rotation;
-    glm::vec3 color;
+    glm::vec3 color;  /// Material color in Linear color space
     float specularReflectivity;
     float shininess;
     Model model;

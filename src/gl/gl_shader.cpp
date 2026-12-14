@@ -36,21 +36,20 @@ std::optional<GLShader> GLShader::createFromFile(const Params& params
 )
 {
     const fs::path glslShaderDirPath("assets/shaders/glsl/");
-    const fs::path glslShaderBasePath
-        = glslShaderDirPath / params.shaderBaseName;
     const fs::path includePath
         = params.includeBaseName.empty()
             ? fs::path()
             : (glslShaderDirPath / params.includeBaseName).concat(".glsli");
 
     // Compile vertex shader
-    const auto vertexShader = compile(glslShaderBasePath,
+    const auto vertexShader
+        = compile(glslShaderDirPath / params.vertexShaderName,
 #ifndef __EMSCRIPTEN__
-                                      api,
+                  api,
 #endif
-                                      GL_VERTEX_SHADER,
-                                      includePath,
-                                      params.defines);
+                  GL_VERTEX_SHADER,
+                  includePath,
+                  params.defines);
     if (!vertexShader)
     {
         return std::nullopt;
@@ -58,13 +57,14 @@ std::optional<GLShader> GLShader::createFromFile(const Params& params
     DEFER(glDeleteShader(vertexShader.value()));
 
     // Compile fragment shader
-    const auto fragmentShader = compile(glslShaderBasePath,
+    const auto fragmentShader
+        = compile(glslShaderDirPath / params.fragmentShaderName,
 #ifndef __EMSCRIPTEN__
-                                        api,
+                  api,
 #endif
-                                        GL_FRAGMENT_SHADER,
-                                        includePath,
-                                        params.defines);
+                  GL_FRAGMENT_SHADER,
+                  includePath,
+                  params.defines);
     if (!fragmentShader)
     {
         return std::nullopt;
@@ -76,8 +76,6 @@ std::optional<GLShader> GLShader::createFromFile(const Params& params
     glAttachShader(shaderProgram, vertexShader.value());
     glAttachShader(shaderProgram, fragmentShader.value());
     glLinkProgram(shaderProgram);
-    // Vertex and fragment shader not needed anymore after linked as part for
-    // program.
     if (!checkLinkerErrors(shaderProgram))
     {
         return std::nullopt;
@@ -133,7 +131,7 @@ void GLShader::cleanup()
 {
     if (m_shaderProgram != 0)
     {
-        glDeleteShader(m_shaderProgram);
+        glDeleteProgram(m_shaderProgram);
         m_shaderProgram = 0;
     }
 }

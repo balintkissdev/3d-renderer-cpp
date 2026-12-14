@@ -1,7 +1,8 @@
 #ifndef DRAW_PROPERTIES_HPP_
 #define DRAW_PROPERTIES_HPP_
 
-#include <array>
+#include "glm/vec3.hpp"
+
 #include <cstdint>
 
 #ifndef __EMSCRIPTEN__
@@ -43,8 +44,8 @@ struct DrawProperties
     /// startup.
     static DrawProperties createDefault();
 
-    std::array<float, 3> backgroundColor;
-    std::array<float, 3> lightDirection;
+    glm::vec3 backgroundColor;  /// Background color in Linear color space
+    glm::vec3 lightDirection;
     float fieldOfView;
 #ifndef __EMSCRIPTEN__
     RenderingAPI renderingAPI;

@@ -6,6 +6,7 @@
 #include "renderer.hpp"
 #include "scene.hpp"
 
+#include "glm/gtc/color_space.hpp"
 #include "glm/gtc/type_ptr.hpp"
 #include "imgui_impl_opengl3.h"
 
@@ -87,6 +88,19 @@ void DrawCombo(const char* label,
     auto nopDisablePred = [](size_t) { return false; };
     DrawCombo(label, selections, selectedOut, nopDisablePred);
 }
+
+// ImGui color picker is sRGB but we draw in Linear. Convert to
+// avoid washed out look.
+// Exact conversion happens based on https://www.w3.org/Graphics/Color/srgb
+void LinearColorPicker(const char* label, glm::vec3& linearColorOut)
+{
+    glm::vec3 sRGBColor = glm::convertLinearToSRGB(linearColorOut);
+    if (ImGui::ColorEdit3(label, glm::value_ptr(sRGBColor)))
+    {
+        linearColorOut = glm::convertSRGBToLinear(sRGBColor);
+    }
+}
+
 }  // namespace
 
 // TODO: This preprocessor soup is getting ludicrous
@@ -482,8 +496,8 @@ void Gui::sceneNodeSection(DrawProperties& drawProps, Scene& scene) const
     {
         ImGui::Checkbox("Enable skybox", &drawProps.skyboxEnabled);
         ImGui::Text("Background clear color");
-        ImGui::ColorEdit3("##Background clear color",
-                          drawProps.backgroundColor.data());
+        LinearColorPicker("##Background clear color",
+                          drawProps.backgroundColor);
     }
 
     // Lighting
@@ -491,7 +505,7 @@ void Gui::sceneNodeSection(DrawProperties& drawProps, Scene& scene) const
         && ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen))
     {
         ImGui::SliderFloat3("Direction",
-                            drawProps.lightDirection.data(),
+                            glm::value_ptr(drawProps.lightDirection),
                             -1.0f,
                             1.0f);
     }
@@ -571,7 +585,7 @@ void Gui::sceneNodeSection(DrawProperties& drawProps, Scene& scene) const
 
         if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            ImGui::ColorEdit3("Color", glm::value_ptr(sceneNode.color));
+            LinearColorPicker("Color", sceneNode.color);
             ImGui::InputFloat("Specular reflectivity",
                               &sceneNode.specularReflectivity);
             ImGui::DragFloat("Shininess exponent",

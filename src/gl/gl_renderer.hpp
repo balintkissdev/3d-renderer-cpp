@@ -1,6 +1,7 @@
 #ifndef GL_RENDERER_HPP_
 #define GL_RENDERER_HPP_
 
+#include "gl_framebuffer.hpp"
 #include "gl_model.hpp"
 #include "gl_shader.hpp"
 #include "gl_skybox.hpp"
@@ -45,12 +46,14 @@ private:
         Phong,
         BlinnPhong,
         Skybox,
+        FrameBuffer,
 
         Count,
     };
 
 #ifndef __EMSCRIPTEN__
     RenderingAPI m_glVersionAPI;
+    bool m_gammaCorrectionEnabled;
 #endif
     glm::mat4 m_view;
     glm::mat4 m_projection;
@@ -59,10 +62,21 @@ private:
     std::vector<GLModel> m_models;
     GLSkybox m_skybox;
 
+    GLFrameBuffer m_sceneBuffer;
+
     bool loadShaders();
     bool loadAssets();
+    void drawScene(const Scene& scene);
     void drawModels(const Scene& scene);
+    void drawGUI();
     void screenshot();
+
+    enum class ColorSpace : uint8_t
+    {
+        Linear,
+        sRGB,
+    };
+    void setColorSpace(const ColorSpace colorSpace);
 };
 
 #endif

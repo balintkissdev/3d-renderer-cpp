@@ -218,6 +218,7 @@ if(EMSCRIPTEN)
         "-sINITIAL_MEMORY=256MB"
         --preload-file "assets"
         --shell-file "${PROJECT_SOURCE_DIR}/src/shell_minimal.html"
+        --emrun
     )
 endif()
 

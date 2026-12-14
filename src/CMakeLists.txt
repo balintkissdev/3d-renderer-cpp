@@ -41,6 +41,8 @@ target_sources(${PROJECT_NAME}
         camera.hpp
         drawproperties.cpp
         drawproperties.hpp
+        gl/gl_framebuffer.cpp
+        gl/gl_framebuffer.hpp
         gl/gl_model.cpp
         gl/gl_model.hpp
         gl/gl_renderer.cpp

@@ -53,6 +53,7 @@ bool Window::init(const uint16_t width,
 
     // Avoid accidentally stuck window hints on recreation
     glfwDefaultWindowHints();
+    glfwWindowHint(GLFW_RESIZABLE, GL_FALSE);
 #ifdef __EMSCRIPTEN__
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
@@ -65,11 +66,11 @@ bool Window::init(const uint16_t width,
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, requestedMajorGLVersion);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, requestedMinorGLVersion);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_SRGB_CAPABLE, GLFW_TRUE);
 #endif
 #ifdef __APPLE__
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 #endif
-    glfwWindowHint(GLFW_RESIZABLE, GL_FALSE);
 
     m_window = glfwCreateWindow(width, height, title, nullptr, nullptr);
     if (!m_window)
