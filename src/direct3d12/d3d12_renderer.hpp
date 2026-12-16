@@ -29,7 +29,26 @@ public:
     void initImGuiBackend() final;
     void cleanup() final;
     void draw(const Scene& scene) final;
-    void setVSyncEnabled(const bool vsyncEnabled) final;
+    void setVSyncEnabled(const bool vsyncEnabled) final
+    {
+        m_vsyncEnabled = vsyncEnabled;
+    }
+
+    bool createVertexBuffer(void* initData,
+                            const UINT size,
+                            const UINT stride,
+                            winrt::com_ptr<ID3D12Resource>& vertexBufferOut,
+                            D3D12_VERTEX_BUFFER_VIEW& vertexBufferViewOut);
+    bool createIndexBuffer(void* initData,
+                           const UINT size,
+                           winrt::com_ptr<ID3D12Resource>& indexBufferOut,
+                           D3D12_INDEX_BUFFER_VIEW& indexBufferViewOut);
+
+    [[nodiscard]] ID3D12Device* device() const { return m_device.get(); }
+    [[nodiscard]] ID3D12GraphicsCommandList* commandList() const
+    {
+        return m_commandList.get();
+    }
 
 private:
     // See this link for HLSL Constant Buffer layout rules:
@@ -87,6 +106,8 @@ private:
     winrt::com_ptr<ID3D12DescriptorHeap> m_cbvSrvUavDescriptorHeap;
     UINT m_cbvSrvUavDescriptorHeapSize;
 
+    std::vector<winrt::com_ptr<ID3D12Resource>> m_uploadBuffers;
+
     std::array<winrt::com_ptr<ID3D12Resource>, MAX_FRAME_COUNT> m_renderTargets;
     winrt::com_ptr<ID3D12Resource> m_depthStencil;
     // TODO: Move model PSO out of D3D12Renderer
@@ -136,6 +157,10 @@ private:
     bool createSyncObjects();
     bool loadAssets();
 
+    bool createBuffer(void* initData,
+                      const UINT size,
+                      winrt::com_ptr<ID3D12Resource>& defaultBufferOut);
+
     void drawModels(const Scene& scene,
                     MVPConstantBuffer& mvpConstantBufferData,
                     MaterialConstantBuffer& materialConstantBufferData);
@@ -149,12 +174,9 @@ private:
     // is set up within current frame.
     void waitForGPU();
     void waitForPreviousFrame();
-};
 
-inline void D3D12Renderer::setVSyncEnabled(const bool vsyncEnabled)
-{
-    m_vsyncEnabled = vsyncEnabled;
-}
+    void flushGPUUploads();
+};
 
 #endif  // WINDOW_PLATFORM_WIN32
 #endif  // D3D12_RENDERER_HPP_

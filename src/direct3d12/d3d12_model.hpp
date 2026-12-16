@@ -1,10 +1,14 @@
 #ifndef D3D12MODEL_HPP_
 #define D3D12MODEL_HPP_
 
+#include "utils.hpp"
+
 #include <d3d12.h>
 #include <filesystem>
 #include <optional>
 #include <winrt/base.h>
+
+class D3D12Renderer;
 
 /// Representation of 3D model (currently mesh only).
 ///
@@ -13,13 +17,12 @@
 class D3D12Model
 {
 public:
-    /// Factory method loading a model file and initializing buffers.
+    DISABLE_COPY(D3D12Model);
+
     static std::optional<D3D12Model> create(
-        ID3D12Device* device,
+        D3D12Renderer& renderer,
         const std::filesystem::path& filePath);
 
-    D3D12Model(const D3D12Model& other) = delete;
-    D3D12Model& operator=(const D3D12Model& other) = delete;
     D3D12Model(D3D12Model&& other) noexcept;
     D3D12Model& operator=(D3D12Model&& other) noexcept;
 

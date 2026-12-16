@@ -7,6 +7,15 @@
 #include <unordered_map>
 #include <vector>
 
+enum class Model
+{
+    Cube,
+    Teapot,
+    Bunny,
+
+    Count,
+};
+
 /// Node element that can be added or removed from the scene using the GUI.
 /// TODO: Split down into ECS components
 struct SceneNode
@@ -17,16 +26,16 @@ struct SceneNode
     glm::vec3 color;
     float specularReflectivity;
     float shininess;
-    size_t modelID;
+    Model model;
 
-    SceneNode(const char* label, const size_t modelID)
+    SceneNode(const char* label, const Model model)
         : label{label}
         , position{0.0f}
         , rotation{0.0f}
         , color{0.0f, 0.8f, 1.0f}
         , specularReflectivity{1.0f}
         , shininess{64.0f}
-        , modelID{modelID}
+        , model{model}
     {
     }
 };
@@ -42,13 +51,6 @@ using SceneNodeCollection = std::vector<SceneNode>;
 class Scene
 {
 public:
-    enum Model : uint8_t
-    {
-        Cube,
-        Teapot,
-        Bunny,
-    };
-
     /// Adding a node with the same label resolves duplicate labels and appends
     /// an occurence number to avoid name collisions.
     void add(SceneNode node);

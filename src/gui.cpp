@@ -400,7 +400,7 @@ void Gui::sceneContextMenu(Scene& scene)
             {
                 if (ImGui::MenuItem(SELECTABLE_MODELS[i]))
                 {
-                    scene.add({"Model", i});
+                    scene.add({"Model", static_cast<Model>(i)});
                     m_selectedSceneItem
                         = static_cast<int>(scene.children().size())
                         + LightingTreeIndex;
@@ -564,7 +564,7 @@ void Gui::sceneNodeSection(DrawProperties& drawProps, Scene& scene) const
         if (ImGui::CollapsingHeader("Model", ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::Combo("##Selected Model",
-                         reinterpret_cast<int*>(&sceneNode.modelID),
+                         reinterpret_cast<int*>(&sceneNode.model),
                          SELECTABLE_MODELS.data(),
                          static_cast<int>(SELECTABLE_MODELS.size()));
         }

@@ -8,6 +8,8 @@
 #include <d3dx12.h>
 #include <winrt/base.h>
 
+class D3D12Renderer;
+
 class D3D12Skybox
 {
 public:
@@ -25,8 +27,6 @@ public:
 private:
     winrt::com_ptr<ID3D12Resource> m_vertexBuffer;
     winrt::com_ptr<ID3D12Resource> m_indexBuffer;
-    winrt::com_ptr<ID3D12Resource> m_vertexUploadBuffer;
-    winrt::com_ptr<ID3D12Resource> m_indexUploadBuffer;
     D3D12_VERTEX_BUFFER_VIEW m_vertexBufferView;
     D3D12_INDEX_BUFFER_VIEW m_indexBufferView;
     UINT m_indexCount;
@@ -43,22 +43,16 @@ class D3D12SkyboxBuilder
 {
 public:
     std::optional<D3D12Skybox> build(
-        ID3D12Device* device,
-        ID3D12GraphicsCommandList* commandList,
+        D3D12Renderer& renderer,
         CD3DX12_CPU_DESCRIPTOR_HANDLE srvCpuHandle,
         CD3DX12_GPU_DESCRIPTOR_HANDLE srvGpuHandle);
 
 private:
     bool createRootSignature(ID3D12Device* device, D3D12Skybox& skybox);
     bool createPSO(ID3D12Device* device, D3D12Skybox& skybox);
-    bool createVertexBuffer(ID3D12Device* device,
-                            ID3D12GraphicsCommandList* commandList,
-                            D3D12Skybox& skybox);
-    bool createIndexBuffer(ID3D12Device* device,
-                           ID3D12GraphicsCommandList* commandList,
-                           D3D12Skybox& skybox);
-    bool createTexture(ID3D12Device* device,
-                       ID3D12GraphicsCommandList* commandList,
+    bool createVertexBuffer(D3D12Renderer& renderer, D3D12Skybox& skybox);
+    bool createIndexBuffer(D3D12Renderer& renderer, D3D12Skybox& skybox);
+    bool createTexture(D3D12Renderer& renderer,
                        D3D12Skybox& skybox,
                        CD3DX12_CPU_DESCRIPTOR_HANDLE srvCpuHandle,
                        CD3DX12_GPU_DESCRIPTOR_HANDLE srvGpuHandle);

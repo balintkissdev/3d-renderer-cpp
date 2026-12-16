@@ -55,7 +55,7 @@ App::App()
 {
     // TODO: Rename to "Stanford Bunny" once scene node label renaming is
     // functional
-    m_scene.add({"Model", Scene::Bunny});
+    m_scene.add({"Model", Model::Bunny});
 }
 
 bool App::init()

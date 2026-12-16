@@ -4,6 +4,7 @@
 #include "d3d12_shader.hpp"
 #include "drawproperties.hpp"
 #include "globals.hpp"
+#include "logger.hpp"
 #include "scene.hpp"
 #include "utils.hpp"
 
@@ -63,14 +64,18 @@ bool D3D12Renderer::init()
 {
     if (!createDevice() || !createDescriptorHeaps() || !createFrameResources()
         || !createDSV() || !createCBVs() || !createModelRootSignature()
-        || !createModelPSO() || !loadAssets())
+        || !createModelPSO())
     {
         return false;
     }
 
     createSyncObjects();
-    // Wait for setup to complete
     waitForGPU();
+
+    if (!loadAssets())
+    {
+        return false;
+    }
 
     setVSyncEnabled(m_drawProps.vsyncEnabled);
     return true;
@@ -653,18 +658,19 @@ bool D3D12Renderer::loadAssets()
         utils::showErrorMessage("unable to create Command List");
         return false;
     }
+    m_uploadBuffers.reserve(static_cast<size_t>(Model::Count) + 1);
     // By default, command lists are created in "Record" state and have to be
-    // set to "Closed" state later. Keep it open for now to record skybox
-    // texture (and other resource) upload commands.
+    // set to "Closed" state later. Keep it open for now to record vertex
+    // buffer, index buffer and texture upload commands.
 
     // Models
-    const std::array<fs::path, 3> modelPaths{"assets/meshes/cube.obj",
-                                             "assets/meshes/teapot.obj",
-                                             "assets/meshes/bunny.obj"};
+    const std::array<fs::path, static_cast<size_t>(Model::Count)> modelPaths{
+        "assets/meshes/cube.obj",
+        "assets/meshes/teapot.obj",
+        "assets/meshes/bunny.obj"};
     for (const auto& path : modelPaths)
     {
-        std::optional<D3D12Model> model
-            = D3D12Model::create(m_device.get(), path);
+        std::optional<D3D12Model> model = D3D12Model::create(*this, path);
         if (!model)
         {
             utils::showErrorMessage("unable to create model from path ", path);
@@ -687,11 +693,7 @@ bool D3D12Renderer::loadAssets()
         m_cbvSrvUavDescriptorHeapSize);
 
     std::optional<D3D12Skybox> skybox
-        = D3D12SkyboxBuilder().build(m_device.get(),
-                                     m_commandList.get(),
-                                     srvCpuHandle,
-                                     srvGpuHandle);
-
+        = D3D12SkyboxBuilder().build(*this, srvCpuHandle, srvGpuHandle);
     if (!skybox)
     {
         utils::showErrorMessage("unable to create skybox for application");
@@ -699,11 +701,118 @@ bool D3D12Renderer::loadAssets()
     }
     m_skybox = std::move(skybox.value());
 
-    // Flush command list to apply texture uploads
-    m_commandList->Close();
-    ID3D12CommandList* commandLists[] = {m_commandList.get()};
-    m_commandQueue->ExecuteCommandLists(1, commandLists);
+    flushGPUUploads();
 
+    return true;
+}
+
+bool D3D12Renderer::createVertexBuffer(
+    void* initData,
+    const UINT size,
+    const UINT stride,
+    winrt::com_ptr<ID3D12Resource>& vertexBufferOut,
+    D3D12_VERTEX_BUFFER_VIEW& vertexBufferViewOut)
+{
+    if (!createBuffer(initData, size, vertexBufferOut))
+    {
+        logger::trace("ERROR: vertex buffer creation failed");
+        return false;
+    }
+
+    vertexBufferViewOut.BufferLocation
+        = vertexBufferOut->GetGPUVirtualAddress();
+    vertexBufferViewOut.StrideInBytes = stride;
+    vertexBufferViewOut.SizeInBytes = size;
+
+    return true;
+}
+
+bool D3D12Renderer::createIndexBuffer(
+    void* initData,
+    const UINT size,
+    winrt::com_ptr<ID3D12Resource>& indexBufferOut,
+    D3D12_INDEX_BUFFER_VIEW& indexBufferViewOut)
+{
+    if (!createBuffer(initData, size, indexBufferOut))
+    {
+        logger::trace("ERROR: index buffer creation failed");
+        return false;
+    }
+
+    indexBufferViewOut.BufferLocation = indexBufferOut->GetGPUVirtualAddress();
+    // Keep the index buffer format 32-bit instead of 16-bit, otherwise mesh
+    // like the Stanford Bunny becomes an eldritch abomination.
+    indexBufferViewOut.Format = DXGI_FORMAT_R32_UINT;
+    indexBufferViewOut.SizeInBytes = size;
+
+    return true;
+}
+
+// TODO: Switch to D3D12MA. And yeah, it's all fun and games for learning
+// projects, but doing CreateCommittedResources in a production environment
+// without any allocation strategy would just exhaust memory.
+bool D3D12Renderer::createBuffer(
+    void* initData,
+    const UINT size,
+    winrt::com_ptr<ID3D12Resource>& defaultBufferOut)
+{
+    CD3DX12_HEAP_PROPERTIES defaultHeapProps(D3D12_HEAP_TYPE_DEFAULT);
+    CD3DX12_RESOURCE_DESC bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(size);
+    HRESULT hr = m_device->CreateCommittedResource(
+        &defaultHeapProps,
+        D3D12_HEAP_FLAG_NONE,
+        &bufferDesc,
+        // Resources to be copied for the first time should start with COMMON
+        // according to MSDN docs
+        D3D12_RESOURCE_STATE_COMMON,
+        nullptr,
+        IID_PPV_ARGS(defaultBufferOut.put()));
+    if (FAILED(hr))
+    {
+        logger::trace("ERROR: unable to create Default Heap buffer");
+        return false;
+    }
+
+    winrt::com_ptr<ID3D12Resource> uploadBuffer;
+    CD3DX12_HEAP_PROPERTIES uploadHeapProps(D3D12_HEAP_TYPE_UPLOAD);
+    hr = m_device->CreateCommittedResource(&uploadHeapProps,
+                                           D3D12_HEAP_FLAG_NONE,
+                                           &bufferDesc,
+                                           D3D12_RESOURCE_STATE_GENERIC_READ,
+                                           nullptr,
+                                           IID_PPV_ARGS(uploadBuffer.put()));
+    if (FAILED(hr))
+    {
+        logger::trace("ERROR: unable to create Upload Heap buffer");
+        return false;
+    }
+
+    auto transition
+        = CD3DX12_RESOURCE_BARRIER::Transition(defaultBufferOut.get(),
+                                               D3D12_RESOURCE_STATE_COMMON,
+                                               D3D12_RESOURCE_STATE_COPY_DEST);
+    m_commandList->ResourceBarrier(1, &transition);
+
+    void* mappedUploadData = nullptr;
+    hr = uploadBuffer->Map(0, nullptr, &mappedUploadData);
+    if (FAILED(hr))
+    {
+        logger::trace(
+            "ERROR: unable to map Upload Heap buffer for data transfer");
+        return false;
+    }
+    std::memcpy(mappedUploadData, initData, size);
+    uploadBuffer->Unmap(0, nullptr);
+
+    m_commandList->CopyResource(defaultBufferOut.get(), uploadBuffer.get());
+
+    transition = CD3DX12_RESOURCE_BARRIER::Transition(
+        defaultBufferOut.get(),
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        D3D12_RESOURCE_STATE_GENERIC_READ);
+    m_commandList->ResourceBarrier(1, &transition);
+
+    m_uploadBuffers.emplace_back(std::move(uploadBuffer));
     return true;
 }
 
@@ -876,7 +985,8 @@ void D3D12Renderer::drawModels(
     for (size_t i = 0; i < scene.children().size(); ++i)
     {
         const SceneNode& sceneNode = scene.children()[i];
-        const D3D12Model* model = &m_models[sceneNode.modelID];
+        const D3D12Model* model
+            = &m_models[static_cast<size_t>(sceneNode.model)];
 
         // Model transform
         // Translate
@@ -1052,7 +1162,7 @@ void D3D12Renderer::screenshot()
     stbi_flip_vertically_on_write(false);
     const int fileWriteSuccess
         = stbi_write_png(screenshotFilename,
-                         // back buffer and reaadback buffer are not supposed to
+                         // back buffer and readback buffer are not supposed to
                          // have the same dimensions
                          static_cast<int>(backBufferDesc.Width),
                          static_cast<int>(backBufferDesc.Height),
@@ -1112,4 +1222,13 @@ void D3D12Renderer::waitForPreviousFrame()
 
     // Fence value for next frame
     m_fenceValues[m_currentFrameIndex] = currentFenceValue + 1;
+}
+
+void D3D12Renderer::flushGPUUploads()
+{
+    m_commandList->Close();
+    ID3D12CommandList* commandLists[] = {m_commandList.get()};
+    m_commandQueue->ExecuteCommandLists(1, commandLists);
+    waitForGPU();
+    m_uploadBuffers.clear();
 }

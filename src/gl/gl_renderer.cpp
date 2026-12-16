@@ -246,9 +246,9 @@ void GLRenderer::drawModels(const Scene& scene)
     for (const SceneNode& sceneNode : scene.children())
     {
         // Only bind vertex array if model changes
-        if (sceneNode.modelID != cachedModelID)
+        if (static_cast<size_t>(sceneNode.model) != cachedModelID)
         {
-            model = &m_models[sceneNode.modelID];
+            model = &m_models[static_cast<size_t>(sceneNode.model)];
             glBindVertexArray(model->vertexArray());
         }
         else

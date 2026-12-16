@@ -1,9 +1,12 @@
 #include "d3d12_skybox.hpp"
 
+#include "d3d12_renderer.hpp"
 #include "d3d12_shader.hpp"
+#include "logger.hpp"
 
 #include "DirectXTex/DirectXTex.h"
 
+#include <d3d12.h>
 #include <d3dcompiler.h>
 
 #ifdef PIX_ENABLED
@@ -41,20 +44,16 @@ void D3D12Skybox::draw(ID3D12GraphicsCommandList* commandList,
 }
 
 std::optional<D3D12Skybox> D3D12SkyboxBuilder::build(
-    ID3D12Device* device,
-    ID3D12GraphicsCommandList* commandList,
+    D3D12Renderer& renderer,
     CD3DX12_CPU_DESCRIPTOR_HANDLE srvCpuHandle,
     CD3DX12_GPU_DESCRIPTOR_HANDLE srvGpuHandle)
 {
     D3D12Skybox skybox;
-    if (!createRootSignature(device, skybox) || !createPSO(device, skybox)
-        || !createVertexBuffer(device, commandList, skybox)
-        || !createIndexBuffer(device, commandList, skybox)
-        || !createTexture(device,
-                          commandList,
-                          skybox,
-                          srvCpuHandle,
-                          srvGpuHandle))
+    if (!createRootSignature(renderer.device(), skybox)
+        || !createPSO(renderer.device(), skybox)
+        || !createVertexBuffer(renderer, skybox)
+        || !createIndexBuffer(renderer, skybox)
+        || !createTexture(renderer, skybox, srvCpuHandle, srvGpuHandle))
     {
         return std::nullopt;
     }
@@ -204,11 +203,13 @@ bool D3D12SkyboxBuilder::createPSO(ID3D12Device* device, D3D12Skybox& skybox)
     return SUCCEEDED(hr);
 }
 
-bool D3D12SkyboxBuilder::createVertexBuffer(
-    ID3D12Device* device,
-    ID3D12GraphicsCommandList* commandList,
-    D3D12Skybox& skybox)
+bool D3D12SkyboxBuilder::createVertexBuffer(D3D12Renderer& renderer,
+                                            D3D12Skybox& skybox)
 {
+    // TODO: The vertex and index specification can be reused for a generic cube
+    // mesh asset as well. This doesn't even need to be DirectXMath type because
+    // there won't be operations done on it on CPU side.
+
     // clang-format off
     const XMFLOAT3 vertices[] = {
         // Front face (+Z)
@@ -243,76 +244,22 @@ bool D3D12SkyboxBuilder::createVertexBuffer(
         {-1.0f,  1.0f, -1.0f}
     };
     // clang-format on
-    const UINT vertexBufferSize = sizeof(vertices);
 
-    D3D12_HEAP_PROPERTIES heapProperties{};
-    heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
-
-    CD3DX12_RESOURCE_DESC bufferDesc
-        = CD3DX12_RESOURCE_DESC::Buffer(vertexBufferSize);
-
-    // Vertex buffer
-    HRESULT hr = device->CreateCommittedResource(
-        &heapProperties,
-        D3D12_HEAP_FLAG_NONE,
-        &bufferDesc,
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        nullptr,
-        IID_PPV_ARGS(skybox.m_vertexBuffer.put()));
-    if (FAILED(hr))
+    if (!renderer.createVertexBuffer(
+            reinterpret_cast<void*>(const_cast<XMFLOAT3*>(vertices)),
+            sizeof(vertices),
+            sizeof(vertices[0]),
+            skybox.m_vertexBuffer,
+            skybox.m_vertexBufferView))
     {
+        logger::trace("ERROR: unable to create vertex buffer for skybox");
         return false;
     }
-
-    // Upload buffer
-    heapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
-    hr = device->CreateCommittedResource(
-        &heapProperties,
-        D3D12_HEAP_FLAG_NONE,
-        &bufferDesc,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-        nullptr,
-        IID_PPV_ARGS(skybox.m_vertexUploadBuffer.put()));
-    if (FAILED(hr))
-    {
-        return false;
-    }
-
-    uint8_t* mappedData = nullptr;
-    hr = skybox.m_vertexUploadBuffer->Map(
-        0,
-        nullptr,
-        reinterpret_cast<void**>(&mappedData));
-    if (FAILED(hr))
-    {
-        return false;
-    }
-    std::memcpy(mappedData, vertices, vertexBufferSize);
-    skybox.m_vertexUploadBuffer->Unmap(0, nullptr);
-
-    commandList->CopyResource(skybox.m_vertexBuffer.get(),
-                              skybox.m_vertexUploadBuffer.get());
-
-    CD3DX12_RESOURCE_BARRIER uploadToVertexBufferTransition
-        = CD3DX12_RESOURCE_BARRIER::Transition(
-            skybox.m_vertexBuffer.get(),
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER);
-    commandList->ResourceBarrier(1, &uploadToVertexBufferTransition);
-
-    // Vertex buffer view
-    skybox.m_vertexBufferView.BufferLocation
-        = skybox.m_vertexBuffer->GetGPUVirtualAddress();
-    skybox.m_vertexBufferView.StrideInBytes = sizeof(XMFLOAT3);
-    skybox.m_vertexBufferView.SizeInBytes = vertexBufferSize;
-
     return true;
 }
 
-bool D3D12SkyboxBuilder::createIndexBuffer(
-    ID3D12Device* device,
-    ID3D12GraphicsCommandList* commandList,
-    D3D12Skybox& skybox)
+bool D3D12SkyboxBuilder::createIndexBuffer(D3D12Renderer& renderer,
+                                           D3D12Skybox& skybox)
 {
     // clang-format off
     const std::array<UINT, 36> indices = {
@@ -337,79 +284,27 @@ bool D3D12SkyboxBuilder::createIndexBuffer(
     };
     // clang-format on
 
+    if (!renderer.createIndexBuffer(
+            reinterpret_cast<void*>(const_cast<UINT*>(indices.data())),
+            sizeof(indices),
+            skybox.m_indexBuffer,
+            skybox.m_indexBufferView))
+    {
+        logger::trace("ERROR: unable to create index buffer for skybox");
+        return false;
+    }
+
     skybox.m_indexCount = static_cast<UINT>(indices.size());
-    const UINT indexBufferSize = sizeof(indices);
-
-    D3D12_HEAP_PROPERTIES heapProperties{};
-    heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
-
-    CD3DX12_RESOURCE_DESC bufferDesc
-        = CD3DX12_RESOURCE_DESC::Buffer(indexBufferSize);
-
-    // Index buffer
-    HRESULT hr = device->CreateCommittedResource(
-        &heapProperties,
-        D3D12_HEAP_FLAG_NONE,
-        &bufferDesc,
-        D3D12_RESOURCE_STATE_COPY_DEST,
-        nullptr,
-        IID_PPV_ARGS(skybox.m_indexBuffer.put()));
-    if (FAILED(hr))
-    {
-        return false;
-    }
-
-    // Upload buffer
-    heapProperties.Type = D3D12_HEAP_TYPE_UPLOAD;
-    hr = device->CreateCommittedResource(
-        &heapProperties,
-        D3D12_HEAP_FLAG_NONE,
-        &bufferDesc,
-        D3D12_RESOURCE_STATE_GENERIC_READ,
-        nullptr,
-        IID_PPV_ARGS(skybox.m_indexUploadBuffer.put()));
-    if (FAILED(hr))
-    {
-        return false;
-    }
-
-    uint8_t* mappedData = nullptr;
-    hr = skybox.m_indexUploadBuffer->Map(0,
-                                         nullptr,
-                                         reinterpret_cast<void**>(&mappedData));
-    if (FAILED(hr))
-    {
-        return false;
-    }
-    std::memcpy(mappedData, indices.data(), indexBufferSize);
-    skybox.m_indexUploadBuffer->Unmap(0, nullptr);
-    commandList->CopyResource(skybox.m_indexBuffer.get(),
-                              skybox.m_indexUploadBuffer.get());
-
-    CD3DX12_RESOURCE_BARRIER uploadToIndexBufferTransition
-        = CD3DX12_RESOURCE_BARRIER::Transition(
-            skybox.m_indexBuffer.get(),
-            D3D12_RESOURCE_STATE_COPY_DEST,
-            D3D12_RESOURCE_STATE_INDEX_BUFFER);
-    commandList->ResourceBarrier(1, &uploadToIndexBufferTransition);
-
-    // Index buffer view
-    skybox.m_indexBufferView.BufferLocation
-        = skybox.m_indexBuffer->GetGPUVirtualAddress();
-    skybox.m_indexBufferView.Format = DXGI_FORMAT_R32_UINT;
-    skybox.m_indexBufferView.SizeInBytes = indexBufferSize;
-
     return true;
 }
 
+// TODO: Move to a generic texture loader system
 bool D3D12SkyboxBuilder::createTexture(
-    ID3D12Device* device,
-    ID3D12GraphicsCommandList* commandList,
+    D3D12Renderer& renderer,
     D3D12Skybox& skybox,
     CD3DX12_CPU_DESCRIPTOR_HANDLE srvCpuHandle,
     CD3DX12_GPU_DESCRIPTOR_HANDLE srvGpuHandle)
 {
-    // TODO: Move to generic texture loader system
     HRESULT hr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (FAILED(hr))
     {
@@ -429,6 +324,9 @@ bool D3D12SkyboxBuilder::createTexture(
         return false;
     }
     const DirectX::TexMetadata& metadata = image.GetMetadata();
+
+    ID3D12Device* device = renderer.device();
+    ID3D12GraphicsCommandList* commandList = renderer.commandList();
 
     // Texture heap
     CD3DX12_HEAP_PROPERTIES textureHeapProperties(D3D12_HEAP_TYPE_DEFAULT);
