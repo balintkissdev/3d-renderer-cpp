@@ -244,18 +244,28 @@ bool D3D12Renderer::createFrameResources()
     CD3DX12_CPU_DESCRIPTOR_HANDLE rtvCpuHandle(
         m_rtvDescriptorHeap->GetCPUDescriptorHandleForHeapStart());
 
-    for (size_t frame = 0; frame < m_commandAllocators.size(); ++frame)
+    for (UINT frame = 0; frame < static_cast<UINT>(m_commandAllocators.size());
+         ++frame)
     {
         // Render Target View (RTV) for each frame
-        m_swapChain->GetBuffer(frame,
-                               IID_PPV_ARGS(m_renderTargets[frame].put()));
+        HRESULT hr = m_swapChain->GetBuffer(
+            frame,
+            IID_PPV_ARGS(m_renderTargets[frame].put()));
+        if (FAILED(hr))
+        {
+            utils::showErrorMessage(
+                "unable to get swap chain back buffer for frame",
+                frame);
+            return false;
+        }
+
         m_device->CreateRenderTargetView(m_renderTargets[frame].get(),
                                          nullptr,
                                          rtvCpuHandle);
         rtvCpuHandle.Offset(1, m_rtvDescriptorHeapSize);
 
         // Command Allocator for each frame
-        HRESULT hr = m_device->CreateCommandAllocator(
+        hr = m_device->CreateCommandAllocator(
             D3D12_COMMAND_LIST_TYPE_DIRECT,
             IID_PPV_ARGS(m_commandAllocators[frame].put()));
         if (FAILED(hr))
@@ -665,7 +675,7 @@ bool D3D12Renderer::loadAssets()
 
     // Models
     const std::array<fs::path, static_cast<size_t>(Model::Count)> modelPaths{
-        "assets/meshes/cube.obj",
+        "assets/meshes/cubee.obj",
         "assets/meshes/teapot.obj",
         "assets/meshes/bunny.obj"};
     for (const auto& path : modelPaths)
@@ -971,7 +981,13 @@ void D3D12Renderer::draw(const Scene& scene)
                                 ? DXGI_PRESENT_ALLOW_TEARING
                                 : 0;
     HRESULT hr = m_swapChain->Present(m_vsyncEnabled, presentFlags);
-    assert(SUCCEEDED(hr) && "invalid swapchain present call detected");
+    if (FAILED(hr))
+    {
+        utils::showErrorMessage(
+            "ERROR: invalid swapchain present call detected");
+        waitForGPU();
+        return;
+    }
     waitForPreviousFrame();
 }
 
