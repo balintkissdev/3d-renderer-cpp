@@ -11,13 +11,13 @@ std::optional<D3D12Model> D3D12Model::create(D3D12Renderer& renderer,
 {
     std::vector<Vertex> vertices;
     std::vector<uint32_t> indices;
-    const char* filePathStr = filePath.string().c_str();
+    const std::string filePathStr = filePath.string();
     if (!MeshImporter::loadFromFile(filePath,
                                     vertices,
                                     indices,
                                     MeshImporter::Winding::Clockwise))
     {
-        logger::trace("ERROR: unable to load mesh at %s", filePathStr);
+        logger::trace("ERROR: unable to load mesh at '{}'", filePathStr);
         return std::nullopt;
     }
 
@@ -31,7 +31,7 @@ std::optional<D3D12Model> D3D12Model::create(D3D12Renderer& renderer,
                                      model.m_vertexBuffer,
                                      model.m_vertexBufferView))
     {
-        logger::trace("ERROR: unable to create vertex buffer for mesh at %s",
+        logger::trace("ERROR: unable to create vertex buffer for mesh at '{}'",
                       filePathStr);
         return std::nullopt;
     }
@@ -43,7 +43,7 @@ std::optional<D3D12Model> D3D12Model::create(D3D12Renderer& renderer,
                                     model.m_indexBuffer,
                                     model.m_indexBufferView))
     {
-        logger::trace("ERROR: unable to create index buffer for mesh at %s",
+        logger::trace("ERROR: unable to create index buffer for mesh at '{}'",
                       filePathStr);
         return std::nullopt;
     }
