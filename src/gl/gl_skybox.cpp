@@ -1,5 +1,6 @@
 #include "gl_skybox.hpp"
 
+#include "gl_shader.hpp"
 #include "utils.hpp"
 
 // clang-format off
@@ -14,25 +15,24 @@
 namespace fs = std::filesystem;
 
 GLSkybox::GLSkybox()
-    : m_textureID{0}
-    , m_vertexArray{0}
-    , m_vertexBuffer{0}
-    , m_indexBuffer{0}
-{}
+    : m_shader{nullptr}
+    , m_textureID{0}
+    , m_emptyVertexArray{0}
+{
+}
 
 GLSkybox::GLSkybox(GLSkybox&& other) noexcept
-    : m_textureID{std::exchange(other.m_textureID, 0)}
-    , m_vertexArray{std::exchange(other.m_vertexArray, 0)}
-    , m_vertexBuffer{std::exchange(other.m_vertexBuffer, 0)}
-    , m_indexBuffer{std::exchange(other.m_indexBuffer, 0)}
-{}
+    : m_shader{std::exchange(other.m_shader, nullptr)}
+    , m_textureID{std::exchange(other.m_textureID, 0)}
+    , m_emptyVertexArray{std::exchange(other.m_emptyVertexArray, 0)}
+{
+}
 
 GLSkybox& GLSkybox::operator=(GLSkybox&& other) noexcept
 {
+    std::swap(m_shader, other.m_shader);
     std::swap(m_textureID, other.m_textureID);
-    std::swap(m_vertexArray, other.m_vertexArray);
-    std::swap(m_vertexBuffer, other.m_vertexBuffer);
-    std::swap(m_indexBuffer, other.m_indexBuffer);
+    std::swap(m_emptyVertexArray, other.m_emptyVertexArray);
     return *this;
 }
 
@@ -45,13 +45,51 @@ void GLSkybox::cleanup()
 {
     // Existing 0s are silently ignored
     glDeleteTextures(1, &m_textureID);
-    glDeleteVertexArrays(1, &m_vertexArray);
-    glDeleteBuffers(1, &m_indexBuffer);
-    glDeleteBuffers(1, &m_vertexBuffer);
+    glDeleteVertexArrays(1, &m_emptyVertexArray);
+    m_shader = nullptr;
     m_textureID = 0;
-    m_vertexArray = 0;
-    m_vertexBuffer = 0;
-    m_indexBuffer = 0;
+    m_emptyVertexArray = 0;
+}
+
+void GLSkybox::draw(const glm::mat4& projection, const glm::mat4& view)
+{
+    assert(m_shader);
+
+    // Skybox needs to be drawn at the end of the rendering pipeline for
+    // efficiency, not the other way around before objects (like in
+    // Painter's Algorithm).
+    //
+    // Allow skybox pixel depths to pass depth test even when depth buffer
+    // is filled with maximum 1.0 depth values. Everything drawn before
+    // skybox will be displayed in front of skybox.
+    glDepthFunc(GL_LEQUAL);
+    m_shader->use();
+    glBindVertexArray(m_emptyVertexArray);
+
+    // Skybox texture
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, m_textureID);
+
+    // Remove camera position transformations by clearing out column 4 to get
+    // rotation of the view matrix.
+    glm::mat4 viewRotation = view;
+    viewRotation[3] = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    const glm::mat4 inverseViewProjection
+        = glm::inverse(projection * viewRotation);
+
+    // Transfer uniforms
+    m_shader->setUniform("u_inverseViewProjection", inverseViewProjection);
+    constexpr int textureUnit = 0;
+    m_shader->setUniform("u_skyboxTexture", textureUnit);
+
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 3);
+    glDepthFunc(GL_LESS);  // Reset depth testing to default
+}
+
+GLSkyboxBuilder& GLSkyboxBuilder::setShader(GLShader& shader)
+{
+    m_shader = &shader;
+    return *this;
 }
 
 GLSkyboxBuilder& GLSkyboxBuilder::setRight(const fs::path& rightFacePath)
@@ -93,11 +131,14 @@ GLSkyboxBuilder& GLSkyboxBuilder::setBack(const fs::path& backFacePath)
 std::optional<GLSkybox> GLSkyboxBuilder::build()
 {
     GLSkybox skybox;
-    // Create texture
+
+#ifndef __EMSCRIPTEN__
+    glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+#endif
+
+    // Texture faces
     glGenTextures(1, &skybox.m_textureID);
     glBindTexture(GL_TEXTURE_CUBE_MAP, skybox.m_textureID);
-
-    // Load texture images
     const std::array textureFacePaths{m_rightFacePath,
                                       m_leftFacePath,
                                       m_topFacePath,
@@ -107,11 +148,11 @@ std::optional<GLSkybox> GLSkyboxBuilder::build()
     for (size_t i = 0; i < textureFacePaths.size(); ++i)
     {
         int width, height, channelCount;
-        uint8_t* imageData = stbi_load(textureFacePaths[i].string().c_str(),
+        stbi_uc* imageData = stbi_load(textureFacePaths[i].string().c_str(),
                                        &width,
                                        &height,
                                        &channelCount,
-                                       0);
+                                       STBI_rgb);
         if (!imageData)
         {
             utils::showErrorMessage("unable to load skybox texture from",
@@ -137,70 +178,9 @@ std::optional<GLSkybox> GLSkyboxBuilder::build()
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
-    // Create buffers
+    glGenVertexArrays(1, &skybox.m_emptyVertexArray);
 
-    // clang-format off
-    const std::array skyboxVertices{
-        -1.0f,  1.0f, -1.0f,
-        -1.0f, -1.0f, -1.0f,
-         1.0f, -1.0f, -1.0f,
-         1.0f,  1.0f, -1.0f,
-        -1.0f,  1.0f,  1.0f,
-        -1.0f, -1.0f,  1.0f,
-         1.0f, -1.0f,  1.0f,
-         1.0f,  1.0f,  1.0f
-    };
-
-    const std::array skyboxIndices{
-        // Front face
-        0, 1, 2,
-        2, 3, 0,
-        // Back face
-        4, 5, 6,
-        6, 7, 4,
-        // Left face
-        4, 5, 1,
-        1, 0, 4,
-        // Right face
-        3, 2, 6,
-        6, 7, 3,
-        // Top face
-        4, 0, 3,
-        3, 7, 4,
-        // Bottom face
-        1, 5, 6,
-        6, 2, 1
-    };
-    // clang-format on
-
-    // Create vertex array
-    glGenVertexArrays(1, &skybox.m_vertexArray);
-    glBindVertexArray(skybox.m_vertexArray);
-
-    // Create vertex buffer
-    glGenBuffers(1, &skybox.m_vertexBuffer);
-    glBindBuffer(GL_ARRAY_BUFFER, skybox.m_vertexBuffer);
-    glBufferData(GL_ARRAY_BUFFER,
-                 sizeof(skyboxVertices),
-                 skyboxVertices.data(),
-                 GL_STATIC_DRAW);
-
-    // Create index buffer
-    glGenBuffers(1, &skybox.m_indexBuffer);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skybox.m_indexBuffer);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                 sizeof(skyboxIndices),
-                 skyboxIndices.data(),
-                 GL_STATIC_DRAW);
-
-    // Setup vertex array layout (just vertex positions)
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0,
-                          3,
-                          GL_FLOAT,
-                          GL_FALSE,
-                          3 * sizeof(float),
-                          reinterpret_cast<GLvoid*>(0));
+    skybox.m_shader = m_shader;
 
     return skybox;
 }
