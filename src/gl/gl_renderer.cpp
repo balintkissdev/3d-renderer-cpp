@@ -106,14 +106,16 @@ bool GLRenderer::loadShaders()
 
 bool GLRenderer::loadAssets()
 {
-    std::optional<GLSkybox> skybox = GLSkyboxBuilder()
-                                         .setRight("assets/skybox/right.jpg")
-                                         .setLeft("assets/skybox/left.jpg")
-                                         .setTop("assets/skybox/top.jpg")
-                                         .setBottom("assets/skybox/bottom.jpg")
-                                         .setFront("assets/skybox/front.jpg")
-                                         .setBack("assets/skybox/back.jpg")
-                                         .build();
+    std::optional<GLSkybox> skybox
+        = GLSkyboxBuilder()
+              .setShader(m_shaders[static_cast<size_t>(ShaderInstance::Skybox)])
+              .setRight("assets/skybox/right.jpg")
+              .setLeft("assets/skybox/left.jpg")
+              .setTop("assets/skybox/top.jpg")
+              .setBottom("assets/skybox/bottom.jpg")
+              .setFront("assets/skybox/front.jpg")
+              .setBack("assets/skybox/back.jpg")
+              .build();
     if (!skybox)
     {
         utils::showErrorMessage("unable to create skybox for application");
@@ -199,7 +201,7 @@ void GLRenderer::draw(const Scene& scene)
     drawModels(scene);
     if (m_drawProps.skyboxEnabled)
     {
-        drawSkybox();
+        m_skybox.draw(m_projection, m_view);
     }
 
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -300,43 +302,6 @@ void GLRenderer::drawModels(const Scene& scene)
 #ifndef __EMSCRIPTEN__
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 #endif
-}
-
-void GLRenderer::drawSkybox()
-{
-    // Skybox needs to be drawn at the end of the rendering pipeline for
-    // efficiency, not the other way around before objects (like in
-    // Painter's Algorithm).
-    //
-    // Allow skybox pixel depths to pass depth test even when depth buffer
-    // is filled with maximum 1.0 depth values. Everything drawn before
-    // skybox will be displayed in front of skybox.
-    glDepthFunc(GL_LEQUAL);
-    // Set skybox shader
-    auto& shader = m_shaders[static_cast<std::uint8_t>(ShaderInstance::Skybox)];
-    shader.use();
-    glBindVertexArray(m_skybox.vertexArray());
-
-    // Set skybox texture
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_CUBE_MAP, m_skybox.textureID());
-
-    // Remove camera position transformations by nullifying column 4, but
-    // keep rotation in the view matrix. If you don't do this, skybox will
-    // be shown as a shrinked down cube around model.
-    glm::mat4 normalizedView = m_view;
-    normalizedView[3] = glm::vec4(0.0f, 0.0f, 0.0f, 0.0f);
-    // Concat matrix transformations on CPU to avoid unnecessary
-    // multiplications in GLSL. Results would be the same for all vertices.
-    const glm::mat4 projectionView = m_projection * normalizedView;
-
-    // Transfer uniforms
-    shader.setUniform("u_projectionView", projectionView);
-    constexpr int textureUnit = 0;
-    shader.setUniform("u_skyboxTexture", textureUnit);
-
-    glDrawElements(GL_TRIANGLES, 36, GL_UNSIGNED_INT, nullptr);
-    glDepthFunc(GL_LESS);  // Reset depth testing to default
 }
 
 void GLRenderer::screenshot()

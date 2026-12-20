@@ -9,8 +9,12 @@
 #include "glad/gl.h"
 #endif
 
+#include "glm/glm.hpp"
+
 #include <filesystem>
 #include <optional>
+
+class GLShader;
 
 /// Skybox containing cube-mapped texture and vertex positions for skybox
 /// cube.
@@ -22,7 +26,7 @@
 /// at the origin and uses the object space position as a texture coordinate
 /// from which to sample the cube map texture.
 ///
-/// Non-copyable. Move-only. Texture and vertex data are stored in GPU memory.
+/// Non-copyable. Move-only.
 class GLSkybox
 {
 public:
@@ -35,34 +39,20 @@ public:
     GLSkybox& operator=(GLSkybox&& other) noexcept;
 
     ~GLSkybox();
-
     void cleanup();
 
-    [[nodiscard]] GLuint textureID() const;
-    [[nodiscard]] GLuint vertexArray() const;
+    void draw(const glm::mat4& projection, const glm::mat4& view);
 
 private:
+    GLShader* m_shader;
     GLuint m_textureID;
-    GLuint m_vertexArray;
-    GLuint m_vertexBuffer;
-    GLuint m_indexBuffer;
+    GLuint m_emptyVertexArray;
 };
 
-inline GLuint GLSkybox::textureID() const
-{
-    return m_textureID;
-}
-
-inline GLuint GLSkybox::vertexArray() const
-{
-    return m_vertexArray;
-}
-
-/// Builder pattern for skybox creation, avoiding mistakes from specifying
-/// skybox face texture parameters out of order.
 class GLSkyboxBuilder
 {
 public:
+    GLSkyboxBuilder& setShader(GLShader& shader);
     GLSkyboxBuilder& setRight(const std::filesystem::path& rightFacePath);
     GLSkyboxBuilder& setLeft(const std::filesystem::path& leftFacePath);
     GLSkyboxBuilder& setTop(const std::filesystem::path& topFacePath);
@@ -74,6 +64,7 @@ public:
     std::optional<GLSkybox> build();
 
 private:
+    GLShader* m_shader;
     std::filesystem::path m_rightFacePath;
     std::filesystem::path m_leftFacePath;
     std::filesystem::path m_topFacePath;
