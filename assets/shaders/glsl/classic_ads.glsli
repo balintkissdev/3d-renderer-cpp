@@ -24,9 +24,19 @@ uniform vec3 u_viewPos;
 uniform Light u_light;
 uniform Material u_material;
 
+vec4 convertToScreenPosition(vec3 vertexPosition)
+{
+    return u_mvp * vec4(vertexPosition, 1.0);
+}
+
+vec3 convertToWorldPosition(vec3 vertexPosition)
+{
+    return vec3(u_model * vec4(vertexPosition, 1.0));
+}
+
 vec3 convertToWorldNormal(vec3 vertexNormal)
 {
-    return vertexNormal * u_normalMatrix;
+    return u_normalMatrix * vertexNormal;
 }
 
 float calculateCosineTerm(vec3 a, vec3 b)
